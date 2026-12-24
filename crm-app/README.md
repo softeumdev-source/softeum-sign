@@ -28,6 +28,9 @@ intactas no banco).
 
 ## Estrutura
 
+- `supabase/migrations/20261224190000_assinatura_so_o_servidor_escreve.sql` — a
+  equipe só lê as tabelas `assin_*`; toda escrita passa pelo servidor. Também
+  traz o limite de tentativas do código de acesso e as travas do PDF final.
 - `supabase/migrations/20261130221548_plataforma_de_assinatura.sql` — tabelas
   `assin_documentos`, `assin_destinatarios`, `assin_campos`, `assin_eventos`,
   RLS por tenant e bucket privado `assinaturas`. Só cria; não altera nada do CRM.
@@ -44,5 +47,6 @@ e-mails) e, sem ela, pelo Resend.
 ```bash
 npx tsc --noEmit
 npm run lint
+npm test
 npm run build
 ```

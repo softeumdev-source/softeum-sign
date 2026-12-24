@@ -63,7 +63,7 @@ export function AssinarDocumento({ token }: { token: string }) {
   const [adotarPara, setAdotarPara] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [erroEnvio, setErroEnvio] = useState<string | null>(null);
-  const [feito, setFeito] = useState<{ concluido: boolean } | null>(null);
+  const [feito, setFeito] = useState<{ concluido: boolean; pdfPronto: boolean } | null>(null);
   const [recusar, setRecusar] = useState(false);
   const [motivo, setMotivo] = useState("");
   const [recusado, setRecusado] = useState(false);
@@ -78,7 +78,7 @@ export function AssinarDocumento({ token }: { token: string }) {
         if (!r.ok) throw new Error(j.error || "Link inválido.");
         setDados(j);
         setErro(null);
-        if (cod && j.precisaCodigo) setErro("Código incorreto. Confira com quem enviou o documento.");
+        if (j.avisoDoCodigo) setErro(j.avisoDoCodigo);
         if (!j.precisaCodigo) setCodigoUsado(cod);
       } catch (e) {
         setErro(e instanceof Error ? e.message : "Falha ao carregar.");
@@ -154,6 +154,7 @@ export function AssinarDocumento({ token }: { token: string }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           codigo: codigoUsado,
+          consentimento: consentiu,
           assinatura_imagem: adotada?.assinatura,
           rubrica_imagem: adotada?.rubrica,
           assinatura_tipo: adotada?.tipo,
@@ -162,7 +163,7 @@ export function AssinarDocumento({ token }: { token: string }) {
       });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || "Falha ao concluir.");
-      setFeito({ concluido: !!j.concluido });
+      setFeito({ concluido: !!j.concluido, pdfPronto: !!j.pdf_pronto });
       window.scrollTo({ top: 0 });
     } catch (e) {
       setErroEnvio(e instanceof Error ? e.message : "Falha.");
@@ -245,7 +246,7 @@ export function AssinarDocumento({ token }: { token: string }) {
   // O documento sobre a faixa preta, como no resto do app.
   const visualizacao = (
     <div className="mx-auto mt-8 max-w-pagina rounded-3xl bg-noite p-4 text-white ring-1 ring-noite-fio sm:p-8">
-      <DocumentoPdf url={documento.status === "concluido" ? urlPdf(true) : urlPdf()} larguraMaxima={860} />
+      <DocumentoPdf url={documento.pdf_pronto ? urlPdf(true) : urlPdf()} larguraMaxima={860} />
     </div>
   );
 
@@ -255,21 +256,24 @@ export function AssinarDocumento({ token }: { token: string }) {
       tela = <Tela icone={XCircle} tom="risco" titulo="Você recusou este documento">{documento.remetente} foi avisado do motivo.</Tela>;
     } else if (feito || eu.status === "assinado") {
       const concluido = feito?.concluido || documento.status === "concluido";
+      const pdfPronto = feito?.pdfPronto || documento.pdf_pronto;
       tela = (
         <Tela icone={CheckCircle2} tom="ok" titulo={eu.papel === "aprovar" ? "Aprovação registrada" : "Documento assinado"}>
           <p>
             {concluido
-              ? "Todos concluíram. A via assinada, com certificado, também foi enviada para o seu e-mail."
+              ? pdfPronto
+                ? "Todos concluíram. A via assinada, com certificado, também vai para o seu e-mail."
+                : "Todos concluíram. A via assinada está sendo preparada e chega no seu e-mail."
               : "Assim que todos assinarem, você recebe a via final por e-mail."}
           </p>
-          <div className="mt-6 flex justify-center">{concluido ? baixar(true, "Baixar documento assinado") : null}</div>
+          <div className="mt-6 flex justify-center">{concluido && pdfPronto ? baixar(true, "Baixar documento assinado") : null}</div>
         </Tela>
       );
     } else if (documento.status === "concluido") {
       tela = (
         <Tela icone={ShieldCheck} tom="ok" titulo="Documento concluído">
-          <p>Todas as partes assinaram.</p>
-          <div className="mt-6 flex justify-center">{baixar(true, "Baixar documento assinado")}</div>
+          <p>Todas as partes assinaram.{documento.pdf_pronto ? "" : " A via assinada está sendo preparada e chega no seu e-mail."}</p>
+          {documento.pdf_pronto && <div className="mt-6 flex justify-center">{baixar(true, "Baixar documento assinado")}</div>}
         </Tela>
       );
     } else if (documento.status === "cancelado") {
@@ -300,7 +304,7 @@ export function AssinarDocumento({ token }: { token: string }) {
       <div className="min-h-screen bg-fundo px-4 pb-10">
         {cabecalho()}
         {tela}
-        {(eu.papel === "copia" || documento.status === "concluido" || eu.status === "assinado" || feito) && !recusado && visualizacao}
+        {((eu.papel === "copia" && documento.status === "enviado") || documento.status === "concluido" || eu.status === "assinado" || feito) && !recusado && visualizacao}
       </div>
     );
   }

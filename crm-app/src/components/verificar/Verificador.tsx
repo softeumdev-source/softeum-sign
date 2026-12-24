@@ -8,7 +8,11 @@ type Resultado =
   | { encontrado: false }
   | {
       encontrado: true;
-      versao: "assinado" | "original";
+      versao: "original";
+    }
+  | {
+      encontrado: true;
+      versao: "assinado";
       documento: { id: string; titulo: string; status: string; enviado_em: string | null; concluido_em: string | null; paginas: number | null; empresa: string };
       destinatarios: { nome: string; email: string; status: string; assinado_em: string | null }[];
     };
@@ -54,7 +58,7 @@ export function Verificador() {
     }
   };
 
-  const assinantes = res && res.encontrado ? res.destinatarios : [];
+  const assinantes = res && res.encontrado && res.versao === "assinado" ? res.destinatarios : [];
   const assinaram = assinantes.filter((d) => d.status === "assinado").length;
 
   return (
@@ -128,21 +132,33 @@ export function Verificador() {
         </section>
       )}
 
+      {/* ===== É o original, ainda sem assinaturas ===== */}
+      {res && res.encontrado && res.versao === "original" && (
+        <section className="surge mt-8 rounded-3xl bg-superficie p-8 shadow-cartao">
+          <span className="flex h-14 w-14 items-center justify-center rounded-full bg-info-fraco text-info">
+            <ShieldCheck className="h-7 w-7" aria-hidden />
+          </span>
+          <h2 className="mt-5 text-4xl font-light leading-tight tracking-tight">Este é o arquivo original de um envelope</h2>
+          <p className="mt-3 max-w-[70ch] text-corpo text-tinta-suave">
+            <strong className="text-tinta">{nome}</strong> bate com um PDF enviado para assinatura, mas não contém as assinaturas. Para conferir quem assinou, use a via assinada.
+          </p>
+          <p className="mt-5 w-fit max-w-full break-all rounded-2xl bg-recuo px-4 py-2 font-mono text-rotulo text-tinta-suave">SHA-256 {hash}</p>
+        </section>
+      )}
+
       {/* ===== Encontrado ===== */}
-      {res && res.encontrado && (
+      {res && res.encontrado && res.versao === "assinado" && (
         <section className="surge mt-8">
           <div className="flex flex-wrap items-end gap-4">
-            <span className={`flex h-14 w-14 items-center justify-center rounded-full ${res.versao === "assinado" ? "bg-ok-fraco text-ok" : "bg-info-fraco text-info"}`}>
+            <span className="flex h-14 w-14 items-center justify-center rounded-full bg-ok-fraco text-ok">
               <ShieldCheck className="h-7 w-7" aria-hidden />
             </span>
             <div className="min-w-0 flex-1">
               <h2 className="text-4xl font-light leading-tight tracking-tight">
-                {res.versao === "assinado" ? "Documento autêntico e íntegro" : "Este é o arquivo original de um envelope"}
+                Documento autêntico e íntegro
               </h2>
               <p className="mt-1 text-corpo text-tinta-suave">
-                {res.versao === "assinado"
-                  ? "Esta é exatamente a via assinada emitida pela plataforma, sem nenhuma alteração."
-                  : "O arquivo bate com o PDF enviado para assinatura (ainda sem as assinaturas)."}
+                Esta é exatamente a via assinada emitida pela plataforma, sem nenhuma alteração.
               </p>
             </div>
           </div>

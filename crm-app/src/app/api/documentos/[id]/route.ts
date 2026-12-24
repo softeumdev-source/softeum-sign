@@ -54,12 +54,14 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
     if (!emailValido(String(d.email || ""))) return erro(`E-mail inválido: ${d.email || "(vazio)"}`);
     if (!PAPEIS.includes(d.papel)) return erro("Papel de destinatário inválido.");
   }
+  const emails = destinatarios.filter((d) => d.papel !== "copia").map((d) => String(d.email).trim().toLowerCase());
+  if (new Set(emails).size !== emails.length) return erro("A mesma pessoa aparece duas vezes como signatária.");
   if (destinatarios.length > 50) return erro("Máximo de 50 destinatários por envelope.");
 
   const expiraEm = body.expira_em ? new Date(body.expira_em) : null;
   if (expiraEm && Number.isNaN(expiraEm.getTime())) return erro("Data de expiração inválida.");
 
-  const { error: erroDoc } = await admin
+  const { data: salvo, error: erroDoc } = await admin
     .from("assin_documentos")
     .update({
       titulo: String(body.titulo || documento.titulo).trim().slice(0, 200) || documento.titulo,
@@ -68,8 +70,11 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
       expira_em: expiraEm ? expiraEm.toISOString() : null,
       lembrete_dias: Math.round(entre(body.lembrete_dias ?? 3, 0, 30)),
     })
-    .eq("id", id);
+    .eq("id", id)
+    .eq("status", "rascunho")
+    .select("id");
   if (erroDoc) return erro(erroDoc.message, 500);
+  if (!salvo?.length) return erro("Só é possível editar um rascunho.", 409);
 
   // Códigos de acesso já salvos sobrevivem quando a tela não mandou um novo.
   const { data: antigos } = await admin

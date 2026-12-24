@@ -17,6 +17,9 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const { data: alvos } = await q;
   if (!alvos?.length) return erro("Ninguém está com a vez agora.", 422);
 
+  // Lembrar também destrava quem errou o código de acesso 5 vezes.
+  await admin.from("assin_destinatarios").update({ codigo_tentativas: 0 }).in("id", alvos.map((d) => d.id)).gt("codigo_tentativas", 0);
+
   let enviados = 0;
   const falhas: string[] = [];
   for (const d of alvos) {

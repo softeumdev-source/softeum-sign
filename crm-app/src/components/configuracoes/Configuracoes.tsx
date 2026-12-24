@@ -10,6 +10,7 @@ import { iniciais } from "@/components/documentos/Status";
 type Props = {
   abaInicial: string;
   erroGoogle: string | null;
+  googleConectado: boolean;
   eu: { nome: string; email: string; admin: boolean };
   empresa: string;
   equipe: { id: string; nome: string; email: string; role: string; ativo: boolean | null }[];
@@ -28,6 +29,14 @@ const ABAS = [
   { id: "equipe", rotulo: "Equipe", icone: Users },
   { id: "email", rotulo: "Envio de e-mails", icone: Mail },
 ];
+
+const ERROS_DO_GOOGLE: Record<string, string> = {
+  access_denied: "a permissão não foi concedida.",
+  state_invalido: "o pedido venceu. Tente conectar de novo.",
+  sem_sessao: "sua sessão expirou. Entre e tente de novo.",
+  sem_service_role: "o servidor não está configurado para guardar a conexão.",
+  sem_refresh_token: "o Google não liberou o acesso contínuo. Remova o app em myaccount.google.com/permissions e conecte de novo.",
+};
 
 /** Círculo preto com as iniciais (pessoas da equipe). */
 function Bolinha({ nome: n, tamanho = "md" }: { nome: string; tamanho?: "sm" | "md" }) {
@@ -55,7 +64,11 @@ export function Configuracoes(p: Props) {
   const [convite, setConvite] = useState({ nome: "", email: "", role: "vendedor" });
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState<{ tom: "ok" | "risco"; texto: string } | null>(
-    p.erroGoogle ? { tom: "risco", texto: `A conexão com o Google falhou: ${p.erroGoogle}` } : null,
+    p.erroGoogle
+      ? { tom: "risco", texto: `A conexão com o Google falhou: ${ERROS_DO_GOOGLE[p.erroGoogle] || p.erroGoogle}` }
+      : p.googleConectado
+        ? { tom: "ok", texto: "Conta Google conectada." }
+        : null,
   );
 
   const rodar = async (f: () => Promise<string>) => {

@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from "@/lib/supabase/config";
-import { redirectComSessao } from "@/lib/redirectComSessao";
+import { comSessao, redirectComSessao } from "@/lib/redirectComSessao";
 
 // Caminhos que dispensam sessão. O do webhook está COMPLETO de propósito: o
 // prefixo curto `/api/whatsapp` liberaria junto `/api/whatsapp/responder`, que
@@ -56,10 +56,18 @@ export async function proxy(request: NextRequest) {
   // `/api/pdf-publico/[token]/[arquivo]`, ...). Todas continuam públicas.
   const isPublic = PUBLIC_PATHS.some((p) => path === p || path.startsWith(`${p}/`));
 
+  // A API responde 401 em JSON. Com o redirect, o `fetch` da tela recebia o
+  // HTML do login e a pessoa lia "Unexpected token '<'" em vez de "sessão
+  // expirada". Conectar o Google é navegação, não `fetch`: segue para o login.
+  if (!user && !isPublic && path.startsWith("/api/") && !path.startsWith("/api/google/")) {
+    return comSessao(NextResponse.json({ error: "Sessão expirada. Entre novamente." }, { status: 401 }), response);
+  }
+
   if (!user && !isPublic) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
-    url.searchParams.set("next", path);
+    url.search = "";
+    url.searchParams.set("next", path + request.nextUrl.search);
     return redirectComSessao(url, response);
   }
 

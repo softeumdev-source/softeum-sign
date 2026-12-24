@@ -24,13 +24,17 @@ import { NextResponse } from "next/server";
  * teste sem arrastar o middleware inteiro junto.
  */
 export function redirectComSessao(destino: URL | string, comCookiesDe: NextResponse): NextResponse {
-  const redirect = NextResponse.redirect(destino);
+  return comSessao(NextResponse.redirect(destino), comCookiesDe);
+}
+
+/** A mesma garantia para qualquer resposta que não seja o próprio `response` (ex.: o 401 da API). */
+export function comSessao(resposta: NextResponse, comCookiesDe: NextResponse): NextResponse {
   // `getAll()` devolve o cookie COM as opções (httpOnly, path, sameSite,
   // maxAge). Repassar só nome e valor produziria um cookie de sessão sem
   // `httpOnly` e sem `path` — que o navegador aceita, e que seria um segundo
   // problema em cima do primeiro.
   for (const cookie of comCookiesDe.cookies.getAll()) {
-    redirect.cookies.set(cookie);
+    resposta.cookies.set(cookie);
   }
-  return redirect;
+  return resposta;
 }

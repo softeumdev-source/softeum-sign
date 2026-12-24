@@ -4,7 +4,7 @@ import { enviarEmail, temResendConfigurado } from "@/lib/resend";
 import { emailAviso } from "@/lib/assinatura/email";
 
 export async function POST(request: Request) {
-  const { conviteId } = await request.json();
+  const { conviteId } = await request.json().catch(() => ({}));
   if (!conviteId) return NextResponse.json({ error: "conviteId obrigatório." }, { status: 422 });
 
   const supabase = await createClient();

@@ -10,6 +10,10 @@ function mascarar(email: string) {
 /**
  * Verificação pública de autenticidade. O navegador calcula o SHA-256 do
  * arquivo (o PDF nunca sai da máquina de quem verifica) e manda só o hash.
+ *
+ * Quem tem a VIA ASSINADA já vê nela os nomes e as datas, então pode conferir.
+ * Quem tem só o original (um modelo de contrato, por exemplo) recebe apenas
+ * "este arquivo foi enviado para assinatura": dizer para quem seria vazar dados.
  */
 export async function POST(request: Request) {
   if (!temServiceRole()) return NextResponse.json({ error: "Indisponível." }, { status: 500 });
@@ -20,12 +24,19 @@ export async function POST(request: Request) {
   const admin = createAdminClient();
   const { data: docs } = await admin
     .from("assin_documentos")
-    .select("id, titulo, status, enviado_em, concluido_em, hash_final, hash_original, paginas, tenant:tenants(nome)")
-    .or(`hash_final.eq.${hash},hash_original.eq.${hash}`)
-    .neq("status", "rascunho")
+    .select("id, titulo, status, enviado_em, concluido_em, paginas, tenant:tenants(nome)")
+    .eq("hash_final", hash)
     .limit(1);
   const doc = docs?.[0];
-  if (!doc) return NextResponse.json({ encontrado: false });
+  if (!doc) {
+    const { data: originais } = await admin
+      .from("assin_documentos")
+      .select("id")
+      .eq("hash_original", hash)
+      .neq("status", "rascunho")
+      .limit(1);
+    return NextResponse.json(originais?.length ? { encontrado: true, versao: "original" } : { encontrado: false });
+  }
 
   const { data: dests } = await admin
     .from("assin_destinatarios")
@@ -35,7 +46,7 @@ export async function POST(request: Request) {
 
   return NextResponse.json({
     encontrado: true,
-    versao: doc.hash_final === hash ? "assinado" : "original",
+    versao: "assinado",
     documento: {
       id: doc.id.toUpperCase(),
       titulo: doc.titulo,

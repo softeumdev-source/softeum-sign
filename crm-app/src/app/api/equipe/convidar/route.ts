@@ -2,13 +2,20 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { enviarEmail, temResendConfigurado } from "@/lib/resend";
 import { emailAviso } from "@/lib/assinatura/email";
+import { emailValido } from "@/lib/assinatura/servidor";
 import { ehPapelValido } from "@/lib/types";
 
 export async function POST(request: Request) {
-  const { nome, email, role } = await request.json();
-  if (!nome?.trim() || !email?.trim()) {
+  const corpo = await request.json().catch(() => ({}));
+  const nome = String(corpo.nome || "").trim().slice(0, 120);
+  // Minúsculas: o login do Supabase baixa a caixa, e um convite para
+  // "Ana@x.com" criava uma conta em que ninguém conseguia entrar.
+  const email = String(corpo.email || "").trim().toLowerCase();
+  const role = corpo.role;
+  if (!nome || !email) {
     return NextResponse.json({ error: "Nome e e-mail são obrigatórios." }, { status: 422 });
   }
+  if (!emailValido(email)) return NextResponse.json({ error: "E-mail inválido." }, { status: 422 });
   const papel = role ?? "vendedor";
   if (!ehPapelValido(papel)) {
     return NextResponse.json({ error: `Papel inválido: ${String(role)}.` }, { status: 422 });
@@ -21,8 +28,8 @@ export async function POST(request: Request) {
   if (!user) return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
 
   const { data, error } = await supabase.rpc("convidar_usuario", {
-    p_email: email.trim(),
-    p_nome: nome.trim(),
+    p_email: email,
+    p_nome: nome,
     p_role: papel,
   });
   if (error || !data || data.length === 0) {
@@ -34,10 +41,10 @@ export async function POST(request: Request) {
   const link = `${origin}/aceitar-convite/${token}`;
 
   const resultado = await enviarEmail({
-    to: email.trim(),
+    to: email,
     subject: "Você foi convidado para o Softeum Sign",
     html: emailAviso({
-      nome: nome.trim(),
+      nome,
       titulo: "Acesso à equipe",
       texto: "Você foi convidado para enviar e acompanhar documentos para assinatura no Softeum Sign. Crie sua senha pelo botão abaixo.",
       link,

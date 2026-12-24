@@ -16,6 +16,8 @@ export type Database = {
     Tables: {
       assin_documentos: {
         Row: {
+          conclusao_avisada_em: string | null
+          pdf_tentativa_em: string | null
           arquivo_nome: string
           arquivo_path: string
           arquivo_tamanho: number | null
@@ -42,6 +44,8 @@ export type Database = {
           ultimo_lembrete_em: string | null
         }
         Insert: {
+          conclusao_avisada_em?: string | null
+          pdf_tentativa_em?: string | null
           arquivo_nome: string
           arquivo_path: string
           arquivo_tamanho?: number | null
@@ -68,6 +72,8 @@ export type Database = {
           ultimo_lembrete_em?: string | null
         }
         Update: {
+          conclusao_avisada_em?: string | null
+          pdf_tentativa_em?: string | null
           arquivo_nome?: string
           arquivo_path?: string
           arquivo_tamanho?: number | null
@@ -98,6 +104,9 @@ export type Database = {
       }
       assin_destinatarios: {
         Row: {
+          codigo_tentativas: number
+          consentimento_em: string | null
+          ultimo_lembrete_em: string | null
           assinado_em: string | null
           assinatura_imagem: string | null
           assinatura_tipo: string | null
@@ -121,6 +130,9 @@ export type Database = {
           visualizado_em: string | null
         }
         Insert: {
+          codigo_tentativas?: number
+          consentimento_em?: string | null
+          ultimo_lembrete_em?: string | null
           assinado_em?: string | null
           assinatura_imagem?: string | null
           assinatura_tipo?: string | null
@@ -144,6 +156,9 @@ export type Database = {
           visualizado_em?: string | null
         }
         Update: {
+          codigo_tentativas?: number
+          consentimento_em?: string | null
+          ultimo_lembrete_em?: string | null
           assinado_em?: string | null
           assinatura_imagem?: string | null
           assinatura_tipo?: string | null
@@ -2148,6 +2163,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      assin_conferir_codigo: {
+        Args: { p_destinatario: string; p_hash: string }
+        Returns: string
+      }
       aceitar_convite: {
         Args: { p_nova_senha: string; p_token: string }
         Returns: {

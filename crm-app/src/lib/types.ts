@@ -119,6 +119,8 @@ export interface EnvelopePublico {
     empresa: string;
     expira_em: string | null;
     concluido_em: string | null;
+    /** false num envelope concluído cuja via assinada ainda não foi gerada. */
+    pdf_pronto: boolean;
   };
   eu: {
     id: string;
@@ -132,6 +134,8 @@ export interface EnvelopePublico {
   };
   /** true quando há código de acesso e ele ainda não foi informado. */
   precisaCodigo: boolean;
+  /** Por que o código informado não abriu (errado ou link bloqueado). */
+  avisoDoCodigo: string | null;
   /** true quando a ordem é sequencial e ainda não é a vez desta pessoa. */
   foraDaVez: boolean;
   destinatarios: { id: string; nome: string; papel: PapelDestinatario; status: StatusDestinatario; ordem: number; cor: number; assinado_em: string | null }[];

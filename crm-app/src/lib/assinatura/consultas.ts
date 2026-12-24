@@ -31,20 +31,29 @@ export type DocumentoResumo = {
   destinatarios: DestinatarioResumo[];
 };
 
-export async function listarDocumentos(supabase: SupabaseClient<Database>, limite = 500): Promise<DocumentoResumo[]> {
-  const { data, error } = await supabase
-    .from("assin_documentos")
-    .select(
-      "id, titulo, status, arquivo_nome, paginas, criado_em, atualizado_em, enviado_em, concluido_em, expira_em, ordem_sequencial, criado_por, " +
-        "destinatarios:assin_destinatarios(id, nome, email, papel, status, ordem, cor, assinado_em, visualizado_em, token)",
-    )
-    .order("atualizado_em", { ascending: false })
-    .limit(limite);
-  if (error) {
-    console.error("[consultas] listarDocumentos", error.message);
-    return [];
+const PAGINA = 500;
+
+export async function listarDocumentos(supabase: SupabaseClient<Database>, limite = 5000): Promise<DocumentoResumo[]> {
+  // O Supabase devolve no máximo 1000 linhas por consulta: busca em páginas.
+  const lista: DocumentoResumo[] = [];
+  while (lista.length < limite) {
+    const { data, error } = await supabase
+      .from("assin_documentos")
+      .select(
+        "id, titulo, status, arquivo_nome, paginas, criado_em, atualizado_em, enviado_em, concluido_em, expira_em, ordem_sequencial, criado_por, " +
+          "destinatarios:assin_destinatarios(id, nome, email, papel, status, ordem, cor, assinado_em, visualizado_em, token)",
+      )
+      .order("atualizado_em", { ascending: false })
+      .order("id")
+      .range(lista.length, lista.length + PAGINA - 1);
+    if (error) {
+      console.error("[consultas] listarDocumentos", error.message);
+      break;
+    }
+    lista.push(...((data || []) as unknown as DocumentoResumo[]));
+    if ((data || []).length < PAGINA) break;
   }
-  return ((data || []) as unknown as DocumentoResumo[]).map((d) => ({
+  return lista.map((d) => ({
     ...d,
     destinatarios: [...(d.destinatarios || [])].sort((a, b) => a.ordem - b.ordem),
   }));

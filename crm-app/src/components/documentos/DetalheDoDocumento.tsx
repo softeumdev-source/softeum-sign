@@ -59,6 +59,8 @@ const ICONE_EVENTO: Record<string, React.ComponentType<{ className?: string }>> 
   expirado: History,
   baixado: Download,
   codigo: KeyRound,
+  consentimento: ShieldCheck,
+  erro: XCircle,
 };
 
 export function DetalheDoDocumento({
@@ -77,9 +79,17 @@ export function DetalheDoDocumento({
   remetente: string;
 }) {
   const router = useRouter();
-  const recemEnviado = useSearchParams().get("enviado") === "1";
+  const parametros = useSearchParams();
+  const recemEnviado = parametros.get("enviado") === "1";
+  const falhasNoEnvio = Number(parametros.get("falhas")) || 0;
   const [aba, setAba] = useState("pessoas");
-  const [aviso, setAviso] = useState<{ tom: "ok" | "risco"; texto: string } | null>(recemEnviado ? { tom: "ok", texto: "Envelope enviado! Os destinatários já receberam o e-mail." } : null);
+  const [aviso, setAviso] = useState<{ tom: "ok" | "risco"; texto: string } | null>(
+    !recemEnviado
+      ? null
+      : falhasNoEnvio
+        ? { tom: "risco", texto: `Envelope enviado, mas o e-mail não saiu para ${falhasNoEnvio} pessoa(s). O motivo está no Histórico. Use "Lembrar" para tentar de novo ou "Copiar link" para mandar à mão.` }
+        : { tom: "ok", texto: "Envelope enviado! Os convites foram mandados por e-mail." },
+  );
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [cancelar, setCancelar] = useState(false);
   const [motivo, setMotivo] = useState("");
@@ -156,7 +166,15 @@ export function DetalheDoDocumento({
               <PenLine className="h-4 w-4" aria-hidden /> Assinar agora
             </Link>
           )}
-          {d.status === "concluido" && (
+          {d.status === "concluido" && !d.assinado_path && (
+            <Botao variante="primario" icone={FileCheck2} carregando={ocupado === "finalizar"} onClick={() => acao("finalizar", async () => {
+              await chamar(`/api/documentos/${d.id}/finalizar`);
+              return "Via assinada gerada e enviada por e-mail.";
+            })}>
+              Gerar PDF assinado
+            </Botao>
+          )}
+          {d.status === "concluido" && d.assinado_path && (
             <a href={`/api/documentos/${d.id}/arquivo?tipo=assinado&baixar=1`} className="foco inline-flex items-center gap-2 rounded-full bg-acento-solido px-5 py-2.5 text-rotulo font-semibold text-acento-tinta hover:bg-acento-solido-hover">
               <Download className="h-4 w-4" aria-hidden /> Baixar assinado
             </a>
@@ -191,6 +209,11 @@ export function DetalheDoDocumento({
       {aviso && (
         <Alerta tom={aviso.tom} className="mt-5" urgente={aviso.tom === "risco"}>
           {aviso.texto}
+        </Alerta>
+      )}
+      {d.status === "concluido" && !d.assinado_path && (
+        <Alerta tom="risco" titulo="A via assinada ainda não foi gerada" className="mt-4">
+          Todos assinaram, mas a geração do PDF falhou. Use “Gerar PDF assinado” para tentar de novo; a rotina diária também tenta.
         </Alerta>
       )}
       {d.status === "cancelado" && d.motivo_cancelamento && (
@@ -372,7 +395,8 @@ export function DetalheDoDocumento({
                           {(x.status === "pendente" || x.status === "visualizado") && (
                             <>
                               <Botao tamanho="sm" icone={BellRing} carregando={ocupado === `l-${x.id}`} onClick={() => acao(`l-${x.id}`, async () => {
-                                await chamar(`/api/documentos/${d.id}/lembrete`, { destinatario_id: x.id });
+                                const r = await chamar(`/api/documentos/${d.id}/lembrete`, { destinatario_id: x.id });
+                                if (r.falhas?.length) throw new Error(`O lembrete não saiu. ${r.falhas.join("; ")}`);
                                 return `Lembrete enviado para ${x.nome}.`;
                               })}>Lembrar</Botao>
                               <Botao tamanho="sm" icone={Link2} onClick={() => copiarLink(x)}>Copiar link</Botao>
@@ -463,10 +487,14 @@ export function DetalheDoDocumento({
               setOcupado("incluir");
               setErroModal(null);
               try {
-                await chamar(`/api/documentos/${d.id}/destinatarios`, novo);
+                const r = await chamar(`/api/documentos/${d.id}/destinatarios`, novo);
                 setIncluir(false);
                 setNovo({ nome: "", email: "", papel: "assinar", codigo_acesso: "" });
-                setAviso({ tom: "ok", texto: `${novo.nome} foi incluído${d.ordem_sequencial ? " no fim da fila" : " e já recebeu o e-mail"}.` });
+                setAviso(
+                  r.falhas?.length
+                    ? { tom: "risco", texto: `${novo.nome} entrou no envelope, mas o e-mail não saiu: ${r.falhas[0].erro}` }
+                    : { tom: "ok", texto: `${novo.nome} entrou no envelope${novo.papel === "copia" ? " e recebe a via final" : d.ordem_sequencial ? ", no fim da fila" : " e o convite foi enviado"}.` },
+                );
                 router.refresh();
               } catch (e) {
                 setErroModal(e instanceof Error ? e.message : "Falha.");
@@ -507,9 +535,13 @@ export function DetalheDoDocumento({
               setOcupado("corrigir");
               setErroModal(null);
               try {
-                await chamar(`/api/documentos/${d.id}/destinatarios`, { destinatario_id: corrigir.id, ...correcao }, "PATCH");
+                const r = await chamar(`/api/documentos/${d.id}/destinatarios`, { destinatario_id: corrigir.id, ...correcao }, "PATCH");
                 setCorrigir(null);
-                setAviso({ tom: "ok", texto: "Destinatário corrigido. O link antigo deixou de valer." });
+                setAviso(
+                  r.falhas?.length
+                    ? { tom: "risco", texto: `Destinatário corrigido, mas o e-mail não saiu: ${r.falhas[0].erro}` }
+                    : { tom: "ok", texto: "Destinatário corrigido. O link antigo deixou de valer." },
+                );
                 router.refresh();
               } catch (e) {
                 setErroModal(e instanceof Error ? e.message : "Falha.");

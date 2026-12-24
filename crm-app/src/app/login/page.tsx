@@ -3,6 +3,7 @@
 import { useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { destinoSeguro } from "@/lib/destinoSeguro";
 import { traduzirErroDeAcesso } from "@/lib/erros";
 import { Loader2, Lock, Mail } from "lucide-react";
 import { CAMPO_DE_ACESSO, MolduraDeAcesso } from "@/components/acesso/Moldura";
@@ -45,7 +46,7 @@ function LoginForm() {
       setErro("E-mail ou senha inválidos.");
       return;
     }
-    router.push(searchParams.get("next") || "/inicio");
+    router.push(destinoSeguro(searchParams.get("next")));
     router.refresh();
   };
 

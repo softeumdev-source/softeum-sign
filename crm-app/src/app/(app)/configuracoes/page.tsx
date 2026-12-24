@@ -9,7 +9,7 @@ import { Configuracoes } from "@/components/configuracoes/Configuracoes";
 
 export const metadata: Metadata = { title: "Configurações" };
 
-export default async function PaginaConfiguracoes({ searchParams }: { searchParams: Promise<{ aba?: string; erro?: string }> }) {
+export default async function PaginaConfiguracoes({ searchParams }: { searchParams: Promise<{ aba?: string; google?: string; google_erro?: string }> }) {
   const sp = await searchParams;
   const supabase = await createClient();
   const {
@@ -39,7 +39,8 @@ export default async function PaginaConfiguracoes({ searchParams }: { searchPara
   return (
     <Configuracoes
       abaInicial={sp.aba || "perfil"}
-      erroGoogle={sp.erro || null}
+      erroGoogle={sp.google_erro || null}
+      googleConectado={sp.google === "conectado"}
       eu={{ nome: eu?.nome || "", email: eu?.email || "", admin: eu?.role === "admin" }}
       empresa={(eu?.tenant as unknown as { nome?: string } | null)?.nome || ""}
       equipe={equipe || []}

@@ -6,20 +6,14 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "tsx --test testes/*.test.ts"
   },
   "dependencies": {
-    "@google/genai": "^2.15.0",
-    "@pdf-lib/fontkit": "^1.1.1",
-    "@react-pdf/renderer": "^4.5.1",
     "@supabase/ssr": "^0.12.4",
     "@supabase/supabase-js": "^2.111.0",
-    "clsx": "^2.1.1",
-    "date-fns": "^4.4.0",
-    "exceljs": "^4.4.0",
     "lucide-react": "^1.28.0",
-    "next": "16.2.12",
-    "papaparse": "^5.5.4",
+    "next": "^16.5.3",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^4.10.38",
     "react": "19.2.4",
@@ -29,13 +23,13 @@
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
-    "@types/papaparse": "^5.5.2",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.2.12",
+    "eslint-config-next": "^16.5.3",
     "playwright": "^1.62.1",
     "tailwindcss": "^4",
+    "tsx": "^4.23.16",
     "typescript": "^5"
   }
 }

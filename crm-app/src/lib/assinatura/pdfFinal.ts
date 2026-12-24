@@ -1,6 +1,7 @@
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
+import { PDFDocument, StandardFonts, degrees, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
 import type { Campo, Destinatario, Documento, Evento } from "@/lib/types";
-import { dataHoraBR } from "@/lib/assinatura/servidor";
+import { dataHoraBR } from "@/lib/assinatura/datas";
+import { folhaVisivel } from "@/lib/assinatura/geometria";
 
 const TINTA = rgb(0.09, 0.07, 0.18);
 const TINTA_SUAVE = rgb(0.33, 0.31, 0.43);
@@ -57,6 +58,22 @@ async function imagemDeDataUrl(doc: PDFDocument, dataUrl: string | null | undefi
     console.error("[pdfFinal] imagem inválida", e);
     return null;
   }
+}
+
+const ENTRELINHA = 1.18;
+
+/**
+ * O maior tamanho em que o texto INTEIRO cabe no campo, quebrando em linhas se
+ * preciso. Nulo quando não cabe nem no menor tamanho: aí o campo recebe o
+ * começo e a íntegra vai para a folha de assinaturas. Nada some em silêncio.
+ */
+function encaixar(texto: string, fonte: PDFFont, w: number, h: number) {
+  const maximo = Math.max(6, Math.min(h * 0.62, 11));
+  for (let tamanho = maximo; tamanho >= 5; tamanho -= 0.5) {
+    const linhas = quebrar(texto, fonte, tamanho, w);
+    if (linhas.length === 1 || linhas.length * tamanho * ENTRELINHA <= h) return { tamanho, linhas };
+  }
+  return null;
 }
 
 /** Escreve linhas de texto e pula de página quando acaba o espaço. */
@@ -123,6 +140,8 @@ const ROTULO_EVENTO: Record<string, string> = {
   expirado: "Expirado",
   baixado: "Baixado",
   codigo: "Código de acesso",
+  consentimento: "Aceite eletrônico",
+  erro: "Falha técnica",
 };
 
 export async function gerarPdfFinal(p: {
@@ -150,10 +169,10 @@ export async function gerarPdfFinal(p: {
   // 1) Carimbo do envelope no topo de cada página original.
   const paginasOriginais = doc.getPages();
   for (const pagina of paginasOriginais) {
-    const { height } = pagina.getSize();
+    const folha = folhaVisivel(pagina.getMediaBox(), pagina.getCropBox(), pagina.getRotation().angle);
     pagina.drawText(`Softeum Sign · ID do envelope: ${idEnvelope}`, {
-      x: 14,
-      y: height - 11,
+      ...folha.ponto(14, 11),
+      rotate: degrees(folha.rotacao),
       size: 6.5,
       font: fonte,
       color: TINTA_SUAVE,
@@ -161,14 +180,18 @@ export async function gerarPdfFinal(p: {
   }
 
   // 2) Os campos, cada um no lugar marcado.
+  const naoCouberam: { campo: Campo; texto: string }[] = [];
   for (const c of p.campos) {
     const pagina = paginasOriginais[c.pagina - 1];
     if (!pagina) continue;
-    const { width, height } = pagina.getSize();
-    const x = c.x * width;
-    const w = c.largura * width;
-    const h = c.altura * height;
-    const y = height - c.y * height - h;
+    const folha = folhaVisivel(pagina.getMediaBox(), pagina.getCropBox(), pagina.getRotation().angle);
+    const rotate = degrees(folha.rotacao);
+    const w = c.largura * folha.largura;
+    const h = c.altura * folha.altura;
+    const esquerda = c.x * folha.largura;
+    const base = c.y * folha.altura + h;
+    /** Ponto a `dx` da esquerda e `dy` acima da base do campo, como se vê na tela. */
+    const em = (dx: number, dy: number) => folha.ponto(esquerda + dx, base - dy);
     const img = imagens.get(c.destinatario_id);
 
     if (c.tipo === "assinatura" || c.tipo === "rubrica") {
@@ -176,27 +199,38 @@ export async function gerarPdfFinal(p: {
       if (!imagem) continue;
       const escala = imagem.scaleToFit(w, h * 0.92);
       pagina.drawImage(imagem, {
-        x: x + (w - escala.width) / 2,
-        y: y + (h - escala.height) / 2,
+        ...em((w - escala.width) / 2, (h - escala.height) / 2),
         width: escala.width,
         height: escala.height,
+        rotate,
       });
       continue;
     }
     if (c.tipo === "caixa") {
       if (c.valor === "true") {
         const t = Math.min(w, h);
-        pagina.drawRectangle({ x, y, width: t, height: t, borderColor: AZUL_CANETA, borderWidth: 0.8 });
-        pagina.drawLine({ start: { x: x + t * 0.2, y: y + t * 0.5 }, end: { x: x + t * 0.42, y: y + t * 0.22 }, thickness: 1.4, color: AZUL_CANETA });
-        pagina.drawLine({ start: { x: x + t * 0.42, y: y + t * 0.22 }, end: { x: x + t * 0.82, y: y + t * 0.8 }, thickness: 1.4, color: AZUL_CANETA });
+        pagina.drawRectangle({ ...em(0, 0), width: t, height: t, borderColor: AZUL_CANETA, borderWidth: 0.8, rotate });
+        pagina.drawLine({ start: em(t * 0.2, t * 0.5), end: em(t * 0.42, t * 0.22), thickness: 1.4, color: AZUL_CANETA });
+        pagina.drawLine({ start: em(t * 0.42, t * 0.22), end: em(t * 0.82, t * 0.8), thickness: 1.4, color: AZUL_CANETA });
       }
       continue;
     }
     if (!c.valor) continue;
-    const tamanho = Math.max(6, Math.min(h * 0.62, 11));
-    let texto = limpo(c.valor, fonte);
-    while (texto.length > 1 && fonte.widthOfTextAtSize(texto, tamanho) > w) texto = texto.slice(0, -1);
-    pagina.drawText(texto, { x: x + 1, y: y + (h - tamanho) / 2 + tamanho * 0.18, size: tamanho, font: fonte, color: AZUL_CANETA });
+    const texto = limpo(c.valor, fonte);
+    let encaixe = encaixar(texto, fonte, w - 1, h);
+    if (!encaixe) {
+      naoCouberam.push({ campo: c, texto });
+      const tamanho = 5;
+      const aviso = "… (íntegra na folha de assinaturas)";
+      const linhas = quebrar(texto, fonte, tamanho, w - 1).slice(0, Math.max(0, Math.floor(h / (tamanho * ENTRELINHA)) - 1));
+      encaixe = { tamanho, linhas: [...linhas, aviso] };
+    }
+    const { tamanho, linhas } = encaixe;
+    const passo = tamanho * ENTRELINHA;
+    const primeira = (h + passo * (linhas.length - 1) - tamanho) / 2 + tamanho * 0.18;
+    linhas.forEach((linha, i) => {
+      pagina.drawText(limpo(linha, fonte), { ...em(1, primeira - i * passo), size: tamanho, font: fonte, color: AZUL_CANETA, rotate });
+    });
   }
 
   const rodape = `Softeum Sign · Envelope ${idEnvelope} · ${p.documento.titulo}`;
@@ -229,6 +263,18 @@ export async function gerarPdfFinal(p: {
     e.fio();
   }
 
+  if (naoCouberam.length) {
+    e.texto("Textos preenchidos (íntegra)", { tamanho: 11, negrito: true, espaco: 8 });
+    for (const { campo, texto } of naoCouberam) {
+      const dono = p.destinatarios.find((d) => d.id === campo.destinatario_id);
+      e.garantir(40);
+      e.texto(`${campo.rotulo || "Texto"} · página ${campo.pagina} · ${dono?.nome || ""}`, { tamanho: 8.5, cor: TINTA_SUAVE });
+      e.texto(texto, { tamanho: 9 });
+      e.y -= 8;
+    }
+    e.fio();
+  }
+
   // 4) Certificado de conclusão com a trilha de auditoria.
   e.novaPagina();
   e.texto("Certificado de conclusão", { tamanho: 18, negrito: true, espaco: 6, cor: VIOLETA });
@@ -258,7 +304,8 @@ export async function gerarPdfFinal(p: {
       e.par(d.papel === "aprovar" ? "Aprovado" : "Assinado", dataHoraBR(d.assinado_em), 60, 487);
       e.par("Endereço IP", d.ip || "—", 60, 487);
       e.par("Dispositivo", d.user_agent || "—", 60, 487);
-      e.par(
+      if (d.consentimento_em) e.par("Aceite eletrônico", dataHoraBR(d.consentimento_em), 60, 487);
+      if (d.papel === "assinar") e.par(
         "Tipo de assinatura",
         d.assinatura_tipo === "desenhada" ? "Desenhada à mão" : d.assinatura_tipo === "imagem" ? "Imagem enviada" : "Adotada (digitada)",
         60,

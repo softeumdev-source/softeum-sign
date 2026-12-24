@@ -22,7 +22,9 @@ import {
   Info,
   GripVertical,
 } from "lucide-react";
+import { mensagemDeFalha } from "@/lib/erros";
 import { DocumentoPdf } from "@/components/pdf/DocumentoPdf";
+import { diaDoPrazo, prazoDoDia } from "@/lib/assinatura/prazo";
 import { Avatar } from "@/components/documentos/Status";
 import { ICONE_CAMPO } from "@/components/preparar/icones";
 import { Alerta, Botao, Campo, Entrada, AreaTexto, Selecao } from "@/components/ui";
@@ -292,7 +294,7 @@ export function PrepararEnvelope({
   const [titulo, setTitulo] = useState(documento.titulo);
   const [mensagem, setMensagem] = useState(documento.mensagem);
   const [sequencial, setSequencial] = useState(documento.ordem_sequencial);
-  const [expira, setExpira] = useState(documento.expira_em ? documento.expira_em.slice(0, 10) : "");
+  const [expira, setExpira] = useState(diaDoPrazo(documento.expira_em));
   const [lembrete, setLembrete] = useState(documento.lembrete_dias);
   const [dests, setDests] = useState<DestEdit[]>(
     destinatariosIniciais.length
@@ -325,7 +327,7 @@ export function PrepararEnvelope({
           titulo,
           mensagem,
           ordem_sequencial: sequencial,
-          expira_em: expira ? new Date(`${expira}T23:59:00-03:00`).toISOString() : null,
+          expira_em: expira ? prazoDoDia(expira).toISOString() : null,
           lembrete_dias: lembrete,
           destinatarios: dests.map((d) => ({ ...d, manter_codigo: d.tem_codigo && !d.codigo_acesso })),
           campos: campos.filter((c) => dests.some((d) => d.chave === c.destinatario && d.papel !== "copia")),
@@ -376,7 +378,7 @@ export function PrepararEnvelope({
       if (vistos.has(k)) return `${d.email} aparece duas vezes como signatário.`;
       vistos.add(k);
     }
-    if (expira && new Date(`${expira}T23:59:00-03:00`) <= new Date()) return "A data de expiração precisa ser no futuro.";
+    if (expira && prazoDoDia(expira) <= new Date()) return "A data de expiração precisa ser no futuro.";
     return null;
   };
 
@@ -465,20 +467,23 @@ export function PrepararEnvelope({
   }, [campos]);
 
   const enviar = async () => {
+    if (enviando) return;
     setEnviando(true);
     setErro(null);
     if (!(await salvar())) {
       setEnviando(false);
       return;
     }
-    const r = await fetch(`/api/documentos/${documento.id}/enviar`, { method: "POST" });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) {
-      setErro(j.error || "Falha ao enviar.");
+    try {
+      const r = await fetch(`/api/documentos/${documento.id}/enviar`, { method: "POST" });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || "Falha ao enviar.");
+      const falhas = Array.isArray(j.falhas) ? j.falhas.length : 0;
+      router.push(`/documentos/${documento.id}?enviado=1${falhas ? `&falhas=${falhas}` : ""}`);
+    } catch (e) {
+      setErro(mensagemDeFalha(e, "Sem conexão com o servidor. Confira em Documentos se o envelope já saiu antes de tentar de novo."));
       setEnviando(false);
-      return;
     }
-    router.push(`/documentos/${documento.id}?enviado=1`);
   };
 
   const urlPdf = `/api/documentos/${documento.id}/arquivo`;

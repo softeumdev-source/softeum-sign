@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { documentoDoUsuario, erro } from "@/lib/assinatura/acesso";
 import { infoDaRequisicao, registrarEvento } from "@/lib/assinatura/servidor";
 import { emailAviso, enviarMensagem } from "@/lib/assinatura/email";
@@ -17,11 +17,13 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const motivo = String(body.motivo || "").trim().slice(0, 500);
   if (!motivo) return erro("Informe o motivo do cancelamento.");
 
-  await admin
+  const { data: mudou } = await admin
     .from("assin_documentos")
     .update({ status: "cancelado", cancelado_em: new Date().toISOString(), motivo_cancelamento: motivo })
     .eq("id", id)
-    .eq("status", "enviado");
+    .eq("status", "enviado")
+    .select("id");
+  if (!mudou?.length) return erro("Este envelope acabou de ser encerrado. Atualize a página.", 409);
 
   const { ip, userAgent } = infoDaRequisicao(request);
   await registrarEvento(admin, {
@@ -39,8 +41,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     .eq("documento_id", id)
     .neq("status", "aguardando");
   const remetente = await remetenteDo(admin, documento);
-  for (const d of avisar || []) {
-    await enviarMensagem(admin, documento.tenant_id, {
+  after(async () => {
+    for (const d of avisar || []) await enviarMensagem(admin, documento.tenant_id, {
       para: d.email,
       assunto: `Cancelado: "${documento.titulo}"`,
       nomeDoRemetente: ctx.usuario.nome,
@@ -51,6 +53,6 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         texto: `${escaparHtml(ctx.usuario.nome)} cancelou este envelope. Não é mais necessário assinar.<br/><br/><strong>Motivo:</strong> ${escaparHtml(motivo)}`,
       }),
     });
-  }
+  });
   return NextResponse.json({ ok: true });
 }

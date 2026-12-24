@@ -9,6 +9,13 @@ export async function POST(_request: Request, context: { params: Promise<{ id: s
   const r = await documentoDoUsuario(id);
   if (!r.ok) return r.resposta;
   const { admin, documento } = r;
+  // Depois do envio o hash original é prova: não se recalcula.
+  if (documento.status !== "rascunho") return erro("Este envelope já foi enviado.", 409);
+
+  const descartar = async () => {
+    await admin.storage.from(BUCKET).remove([documento.arquivo_path]);
+    await admin.from("assin_documentos").delete().eq("id", id).eq("status", "rascunho");
+  };
 
   const { data: arquivo, error } = await admin.storage.from(BUCKET).download(documento.arquivo_path);
   if (error || !arquivo) return erro("O arquivo não chegou ao armazenamento. Tente enviar de novo.", 422);
@@ -18,12 +25,12 @@ export async function POST(_request: Request, context: { params: Promise<{ id: s
   try {
     const pdf = await PDFDocument.load(bytes, { ignoreEncryption: true });
     if (pdf.isEncrypted) {
+      await descartar();
       return erro("Este PDF está protegido por senha. Remova a proteção e envie de novo.", 422);
     }
     paginas = pdf.getPageCount();
   } catch {
-    await admin.storage.from(BUCKET).remove([documento.arquivo_path]);
-    await admin.from("assin_documentos").delete().eq("id", id);
+    await descartar();
     return erro("O arquivo não é um PDF válido.", 422);
   }
 

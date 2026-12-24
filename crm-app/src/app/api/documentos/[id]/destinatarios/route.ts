@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { randomBytes } from "crypto";
 import { documentoDoUsuario, erro } from "@/lib/assinatura/acesso";
 import { emailValido, origemDoApp, registrarEvento, sha256 } from "@/lib/assinatura/servidor";
-import { convidar, liberarVez } from "@/lib/assinatura/fluxo";
+import { convidar, convidarLiberados, liberarVez } from "@/lib/assinatura/fluxo";
 
 /**
  * Com o envelope JÁ ENVIADO:
@@ -51,8 +51,9 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     tipo: "adicionado",
     descricao: `${ctx.usuario.nome} incluiu ${nome} <${email}> no envelope`,
   });
-  if (papel !== "copia") await liberarVez(admin, id, origemDoApp(request), ctx.usuario.id);
-  return NextResponse.json({ ok: true, id: novo.id });
+  const falhas =
+    papel === "copia" ? [] : await convidarLiberados(admin, await liberarVez(admin, id), origemDoApp(request), ctx.usuario.id);
+  return NextResponse.json({ ok: true, id: novo.id, falhas });
 }
 
 export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
@@ -76,12 +77,41 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   const email = String(body.email || d.email).trim().toLowerCase();
   if (!emailValido(email)) return erro("E-mail inválido.");
 
+  const trocouEmail = email !== d.email.toLowerCase();
+  if (trocouEmail && d.papel !== "copia") {
+    const { data: iguais } = await admin
+      .from("assin_destinatarios")
+      .select("id")
+      .eq("documento_id", id)
+      .eq("email", email)
+      .neq("papel", "copia")
+      .neq("id", d.id);
+    if (iguais?.length) return erro("Esta pessoa já está no envelope.", 409);
+  }
+
+  // E-mail novo é outra pessoa: a visualização de quem recebeu por engano não
+  // pode aparecer no certificado como se fosse dela.
   const { data: atualizado } = await admin
     .from("assin_destinatarios")
-    .update({ nome, email, token: randomBytes(24).toString("hex") })
+    .update({
+      nome,
+      email,
+      token: randomBytes(24).toString("hex"),
+      codigo_tentativas: 0,
+      ...(trocouEmail
+        ? {
+            visualizado_em: null,
+            ultimo_lembrete_em: null,
+            ...(d.status === "visualizado" ? { status: "pendente" } : {}),
+            ...(d.enviado_em ? { enviado_em: new Date().toISOString() } : {}),
+          }
+        : {}),
+    })
     .eq("id", d.id)
+    .eq("status", d.status)
     .select("*")
-    .single();
+    .maybeSingle();
+  if (!atualizado) return erro("A situação desta pessoa acabou de mudar. Atualize a página.", 409);
 
   await registrarEvento(admin, {
     documento_id: id,
@@ -90,8 +120,10 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     tipo: "corrigido",
     descricao: `${ctx.usuario.nome} corrigiu o destinatário: ${d.nome} <${d.email}> → ${nome} <${email}>`,
   });
-  if (atualizado && (atualizado.status === "pendente" || atualizado.status === "visualizado")) {
-    await convidar(admin, documento, atualizado, origemDoApp(request), { usuarioId: ctx.usuario.id });
+  let falhas: { nome: string; email: string; erro: string }[] = [];
+  if ((atualizado.status === "pendente" || atualizado.status === "visualizado")) {
+    const r = await convidar(admin, documento, atualizado, origemDoApp(request), { usuarioId: ctx.usuario.id });
+    if (!r.enviado) falhas = [{ nome, email, erro: r.erro || "Falha ao enviar." }];
   }
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, falhas });
 }

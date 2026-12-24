@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { carregarPorToken, codigoConfere } from "@/lib/assinatura/publico";
+import { MENSAGEM_DO_CODIGO, carregarPorToken, conferirCodigo, podeVerPdf } from "@/lib/assinatura/publico";
 import { BUCKET } from "@/lib/assinatura/servidor";
 
 /**
@@ -8,12 +8,14 @@ import { BUCKET } from "@/lib/assinatura/servidor";
  */
 export async function GET(request: Request, context: { params: Promise<{ token: string }> }) {
   const { token } = await context.params;
-  const r = await carregarPorToken(token);
+  const r = await carregarPorToken(token, request);
   if (!r.ok) return NextResponse.json({ error: r.mensagem }, { status: r.status });
   const { admin, destinatario, documento } = r;
   const url = new URL(request.url);
-  if (!codigoConfere(destinatario, request.headers.get("x-codigo") || url.searchParams.get("c"))) {
-    return NextResponse.json({ error: "Código de acesso necessário." }, { status: 403 });
+  const conferencia = await conferirCodigo(admin, destinatario, request.headers.get("x-codigo") || url.searchParams.get("c"));
+  if (conferencia !== "ok") return NextResponse.json({ error: MENSAGEM_DO_CODIGO[conferencia] }, { status: 403 });
+  if (!podeVerPdf(destinatario, documento)) {
+    return NextResponse.json({ error: "Este documento não está disponível para você agora." }, { status: 403 });
   }
 
   const querAssinado = url.searchParams.get("tipo") === "assinado";
